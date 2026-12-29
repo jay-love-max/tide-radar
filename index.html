@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>潮汐雷达 · 全球市场异动 → A 股板块传导解读</title>
+  <meta name="description" content="跨市场产业联动与外围异动传导解读工具：覆盖美股、港股（预留日股、韩股扩展位），内置 ADR 0001 动态传导评分引擎与 3:4 盘前卡导出。">
+  <link rel="stylesheet" href="./styles.css">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('tideradar-theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#top">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="9" opacity=".32"></circle>
+            <path d="M5 14c2.2-3.2 4.4-3.2 6.6 0s4.4 3.2 7.4-2"></path>
+            <circle cx="19" cy="12" r="2.2" fill="currentColor" stroke="none"></circle>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <strong>潮汐雷达</strong>
+          <span class="brand-en">TIDE RADAR</span>
+        </span>
+      </a>
+
+      <nav class="nav-tabs" aria-label="视图切换">
+        <button class="nav-tab is-active" type="button" data-view="graph">传导图谱</button>
+        <button class="nav-tab" type="button" data-view="blotter">共振榜单</button>
+        <button class="nav-tab" type="button" data-view="brief">盘前简报</button>
+        <button class="nav-tab" type="button" data-view="card">3:4 海报</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <span class="mode-pill" id="modePill">模拟推演版</span>
+        <button class="icon-btn" id="themeToggle" type="button" aria-label="切换主题" title="切换白天 / 黑夜">
+          <span class="theme-label">夜</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="wrap main">
+    <!-- 全球锚点条 + 时区接力轴 -->
+    <section class="pulse-strip" aria-label="全球市场锚点与时区接力">
+      <div class="kpi-grid" id="anchorKpis"></div>
+      <div class="relay-bar" id="relayBar">
+        <div class="relay-step is-done">
+          <span class="relay-dot"></span>
+          <div>
+            <b>美股隔夜</b>
+            <small>21:30–04:00 · 14 链路</small>
+          </div>
+        </div>
+        <div class="relay-arrow" aria-hidden="true">→</div>
+        <div class="relay-step is-soon">
+          <span class="relay-dot"></span>
+          <div>
+            <b>日韩早盘</b>
+            <small>08:00 领先 · 待接入</small>
+          </div>
+        </div>
+        <div class="relay-arrow" aria-hidden="true">→</div>
+        <div class="relay-step is-now">
+          <span class="relay-dot"></span>
+          <div>
+            <b>盘前传导窗口</b>
+            <small>08:30–09:15 · 核心解读</small>
+          </div>
+        </div>
+        <div class="relay-arrow" aria-hidden="true">→</div>
+        <div class="relay-step is-live">
+          <span class="relay-dot"></span>
+          <div>
+            <b>港/A 股同步</b>
+            <small>09:30–15:00 · 5 链路</small>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 诚实降级横幅（仅 degraded 时显现） -->
+    <div class="degraded-banner" id="degradedBanner" role="status" hidden></div>
+
+    <!-- 剧本 + 多维筛选控制条 -->
+    <section class="controls" aria-label="推演剧本与筛选">
+      <div class="control-row">
+        <div class="scenario-group" role="group" aria-label="模拟剧本切换">
+          <span class="ctrl-label">推演剧本</span>
+          <div class="scenario-pills" id="scenarioPills"></div>
+        </div>
+        <div class="toolbar-right">
+          <input id="searchInput" class="search" type="search" placeholder="搜索标的 / 板块（如 NVDA、算力）" aria-label="搜索">
+        </div>
+      </div>
+      <div class="control-row control-row-sub">
+        <div class="filter-pills" id="marketTabs" aria-label="市场筛选"></div>
+        <div class="filter-selects">
+          <select id="channelSelect" class="select" aria-label="联动方式筛选">
+            <option value="all">全部联动方式</option>
+            <option value="industry">产业链联动</option>
+            <option value="dual">A+H 两地上市</option>
+            <option value="narrative">题材情绪带动</option>
+          </select>
+          <select id="evidenceSelect" class="select" aria-label="关联牢不牢">
+            <option value="all">全部靠谱程度</option>
+            <option value="L1">同一家公司（最稳）</option>
+            <option value="L2">上下游关联（较稳）</option>
+            <option value="L3">题材情绪（偏虚）</option>
+          </select>
+          <select id="strengthSelect" class="select" aria-label="关系强弱筛选">
+            <option value="all">全部关系强弱</option>
+            <option value="strong">仅强关联</option>
+            <option value="medium">中关联</option>
+            <option value="weak">弱关联</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <!-- 视图 1：交互式 SVG 传导图谱 + 动态评分抽屉 -->
+    <section id="view-graph" class="view is-active" aria-label="交互式传导图谱">
+      <div class="graph-layout">
+        <div class="graph-panel">
+          <div class="panel-head">
+            <div>
+              <h2>外围异动 → 怎么传到 A 股板块</h2>
+              <p class="panel-sub" id="graphSummary">鼠标放上去或点一下，就能看清哪只海外股在影响哪个 A 股板块</p>
+            </div>
+            <div class="legend">
+              <span><i class="lg-dot is-up"></i>上涨带动</span>
+              <span><i class="lg-dot is-down"></i>下跌拖累</span>
+              <span><i class="lg-dot is-flat"></i>暂未波动</span>
+            </div>
+          </div>
+          <div class="svg-wrap" id="svgWrap">
+            <svg id="flowSvg" viewBox="0 0 820 560" role="img" aria-label="跨市场传导连线图"></svg>
+          </div>
+        </div>
+
+        <aside class="inspector" id="inspector" aria-label="传导详情与动态评分沙盘"></aside>
+      </div>
+    </section>
+
+    <!-- 视图 2：板块共振榜单 + D0 终端异动表 -->
+    <section id="view-blotter" class="view" aria-label="板块共振榜单与终端异动表">
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>A 股板块共振热度</h2>
+            <p class="panel-sub">按关联外围标的数与动态传导分聚合，点击任意板块卡片反查对应链路</p>
+          </div>
+          <button type="button" class="chip-btn" id="clearSectorFilter" hidden>清除板块筛选</button>
+        </div>
+        <div class="resonance-grid" id="resonanceGrid"></div>
+      </div>
+
+      <div class="panel" style="margin-top:16px;">
+        <div class="panel-head">
+          <div>
+            <h2>跨市场联动明细表</h2>
+            <p class="panel-sub">可按影响热度 / 紧密度 / 涨跌幅排序；点任意一行看详细解释</p>
+          </div>
+          <div class="sort-pills" id="sortPills">
+            <button type="button" class="chip-btn is-active" data-sort="impact">按影响热度</button>
+            <button type="button" class="chip-btn" data-sort="corr">按紧密度</button>
+            <button type="button" class="chip-btn" data-sort="move">按涨跌幅</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="blotter-table">
+            <thead>
+              <tr>
+                <th>市场</th>
+                <th>海外标的</th>
+                <th>涨跌</th>
+                <th>成交放大</th>
+                <th>联动方式</th>
+                <th>靠谱程度</th>
+                <th>紧密度</th>
+                <th>影响热度</th>
+                <th>相关 A 股板块</th>
+              </tr>
+            </thead>
+            <tbody id="blotterBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 视图 3：每日盘前简报 -->
+    <section id="view-brief" class="view" aria-label="盘前传导简报">
+      <div class="brief-grid">
+        <article class="panel brief-doc" id="briefDoc"></article>
+        <aside class="panel brief-side">
+          <h3>发布与数据说明</h3>
+          <p class="panel-sub">可直接复制右侧生成的纯文本简报，贴进公众号短贴或小红书正文；下方列出当前数据源状态。</p>
+          <button type="button" class="primary-btn" id="copyBriefBtn">复制简报纯文本</button>
+          <div class="copy-toast" id="copyToast" role="status"></div>
+          <div class="source-status" id="sourceStatus"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 视图 4：3:4 盘前卡预览与 PNG 导出 -->
+    <section id="view-card" class="view" aria-label="盘前传导 3:4 分享卡预览与导出">
+      <div class="card-stage">
+        <div class="card-meta">
+          <p class="eyebrow">CONTENT ENGINE · 80/20 日更模板</p>
+          <h2>每日盘前传导卡<br>1080 × 1440 高清导出</h2>
+          <p>自动提取当前推演剧本下的 Top 3 强传导链路，含市场标记、动态传导分、板块映射与反转边界。可直接下载 PNG 发小红书 / 公众号。</p>
+          <div class="card-actions">
+            <button type="button" class="primary-btn" id="exportPngBtn">下载 PNG（1080×1440）</button>
+            <span class="export-status" id="exportStatus"></span>
+          </div>
+          <div class="card-note">
+            <b>提示：</b>切换到顶部不同「推演剧本」或「昼/夜主题」后，卡片内容与样式会同步更新，当前导出固定为深色高对比版，适合手机端信息流停留。
+          </div>
+        </div>
+        <article class="share-card" id="shareCard"></article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <p id="disclaimerText">仅作公开信息整理与跨市场产业联动研究，不构成任何投资建议、荐股或买卖指令。</p>
+      <p class="footer-meta" id="footerMeta"></p>
+    </div>
+  </footer>
+
+  <script src="./data/radar-data.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
