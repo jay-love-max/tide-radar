@@ -376,6 +376,31 @@
     btn.addEventListener("click", function () { switchView(btn.getAttribute("data-view")); });
   });
 
+  var REL_DATE = meta.sourceVersion || "未知";
+  var SIM_LABEL = "模拟推演 · 非实时行情";
+  function renderSimBanner() {
+    var m = document.getElementById("simBannerMeta");
+    if (m) m.textContent = "关系库更新于 " + REL_DATE + " · 指数与涨跌为剧本模拟值";
+  }
+  function renderHeadline(list) {
+    var el = document.getElementById("headline");
+    if (!el) return;
+    var sc = SCENARIOS[state.scenario];
+    if (sc.degraded) { el.textContent = "当前剧本：无实时行情，仅看海外→A股静态传导关系"; return; }
+    var agg = {};
+    enrichedItems().forEach(function (r) {
+      r.item.concepts.forEach(function (c) {
+        if (!agg[c.name]) agg[c.name] = 0;
+        agg[c.name] += (r.score.impact || 0);
+      });
+    });
+    var topSec = Object.keys(agg).sort(function (a, b) { return agg[b] - agg[a]; }).slice(0, 2);
+    var topItem = enrichedItems().slice().sort(function (a, b) { return (b.score.impact || 0) - (a.score.impact || 0); })[0];
+    el.textContent = "当前剧本（模拟）：" + (topSec[0] || "") + "链传导最强" +
+      (topItem ? "，最强链路 " + displayNames(topItem.displaySyms, 2) : "") +
+      (topSec.length > 1 ? "，关注 " + topSec.join(" / ") : "");
+  }
+
   /* Render KPI strip + degraded banner */
   function renderTopPulse() {
     var sc = SCENARIOS[state.scenario];
@@ -705,7 +730,7 @@
       return;
     }
     var found = list.find(function (r) { return r.item.id === state.selectedId; }) || list[0];
-    state.selectedId = found.item.id;
+    if (!state.selectedId) state.selectedId = found.item.id;
     var it = found.item;
     var sc = found.score;
     var chgVal = sc.chg !== null ? sc.chg : 0;
@@ -732,7 +757,7 @@
         '<div class="sandbox-title">拖滑块模拟涨跌影响 <span id="extremeBadge">' + (sc.extreme ? "剧烈波动 · 加权" : "正常波动") + '</span></div>' +
         '<div class="slider-row">' +
           '<label for="chgSlider">涨跌幅</label>' +
-          '<input id="chgSlider" type="range" min="-15" max="15" step="0.2" value="' + chgVal + '">' +
+          '<input id="chgSlider" type="range" min="-15" max="15" step="0.1" value="' + chgVal + '">' +
           '<span class="slider-val" id="chgVal">' + (sc.chg !== null ? ((sc.chg > 0 ? "+" : "") + sc.chg.toFixed(1) + "%") : "未接入") + '</span>' +
         '</div>' +
         '<div class="slider-row">' +
@@ -752,7 +777,7 @@
           return '<div class="concept-block">' +
             '<div class="concept-head"><strong>' + esc(c.name) + '</strong>' + (c.static ? '<span class="static-tag">常见参考股</span>' : '') + '</div>' +
             '<div class="stock-codes">' + c.stocks.map(function (code) {
-              return '<span class="stock-code">' + esc(code) + '</span>';
+              var nm = (meta.stockNames || {})[code]; return '<span class="stock-code">' + esc(code) + (nm ? ' ' + esc(nm) : '') + '</span>';
             }).join("") + '</div>' +
           '</div>';
         }).join("") +
@@ -806,13 +831,13 @@
       });
     });
     var rows = Object.keys(map).map(function (k) { return map[k]; })
-      .sort(function (a, b) { return b.sumImpact - a.sumImpact; });
-    var maxSum = Math.max.apply(null, rows.map(function (r) { return r.sumImpact; }).concat([1]));
+      .sort(function (a, b) { return (b.maxImpact - a.maxImpact) || (b.sumImpact - a.sumImpact); });
+    var maxPeak = Math.max.apply(null, rows.map(function (r) { return r.maxImpact; }).concat([1]));
 
     document.getElementById("clearSectorFilter").hidden = !state.sector;
     var grid = document.getElementById("resonanceGrid");
     grid.innerHTML = rows.map(function (r) {
-      var pct = Math.max(8, Math.round((r.sumImpact / maxSum) * 100));
+      var pct = r.hasLive ? Math.max(4, Math.round((r.maxImpact / maxPeak) * 100)) : 4;
       var col = !r.hasLive ? "var(--flat)" : (r.netChg >= 0 ? "var(--up)" : "var(--down)");
       var cls = "res-card" + (state.sector === r.name ? " is-selected" : "");
       return '<button type="button" class="' + cls + '" data-sec="' + esc(r.name) + '">' +
@@ -826,6 +851,10 @@
         var s = btn.getAttribute("data-sec");
         state.sector = (state.sector === s) ? null : s;
         renderAll();
+        if (state.sector) {
+          var bp = document.getElementById("blotterPanel");
+          if (bp) bp.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
       });
     });
   }
@@ -833,6 +862,8 @@
   /* Terminal Blotter Table */
   function renderBlotter() {
     var list = filteredEnriched();
+    var cnt = document.getElementById("blotterCount");
+    if (cnt) cnt.textContent = state.sector ? ("· 已筛选「" + state.sector + "」共 " + list.length + " 条") : ("· 共 " + list.length + " 条");
     var body = document.getElementById("blotterBody");
     if (!list.length) {
       body.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:26px;">当前筛选条件下无数据</td></tr>';
@@ -878,7 +909,7 @@
           top.map(function (r) { return r.item.concepts[0].name; }).join("、") + " 等 A 股板块。");
 
     doc.innerHTML =
-      '<div class="eyebrow">' + esc(meta.updatedAt || "2026-12-29") + ' · 盘前速览简报</div>' +
+      '<div class="eyebrow">' + SIM_LABEL + ' · 关系库 ' + esc(REL_DATE) + '</div>' +
       '<h2>全球异动 → A 股传导早报</h2>' +
       '<p class="brief-headline">' + esc(headline) + '</p>' +
       top.map(function (r, idx) {
@@ -892,7 +923,8 @@
       }).join("");
 
     latestBriefText = [
-      "【潮汐雷达 · 盘前传导速览 " + (meta.updatedAt || "2026-12-29") + "】",
+      "【潮汐雷达 · " + SIM_LABEL + "】",
+      "模拟剧本 · 关系库更新于 " + REL_DATE + "（非当日真实盘前数据）",
       headline,
       ""
     ].concat(top.map(function (r, idx) {
@@ -931,9 +963,9 @@
     var el = document.getElementById("shareCard");
     el.innerHTML =
       '<div>' +
-        '<div class="sc-top"><span>TIDE RADAR · 盘前速览</span><span>' + esc(meta.updatedAt || "2026-12-29") + '</span></div>' +
+        '<div class="sc-top"><span>TIDE RADAR · 模拟推演</span><span>非实时行情</span></div>' +
         '<h3 class="sc-title">外围异动 → A 股<br>Top 3 高传导链路</h3>' +
-        '<p class="sc-sub">' + esc(sc.label + " · " + (sc.degraded ? "仅看静态关系" : "模拟热度推演")) + '</p>' +
+        '<p class="sc-sub">' + esc(sc.label + " · " + (sc.degraded ? "仅看静态关系" : "模拟热度推演") + " · 关系库 " + REL_DATE) + '</p>' +
         '<div class="sc-list">' +
           top3.map(function (r) {
             var it = r.item;
@@ -1017,9 +1049,9 @@
     // Header
     ctx.fillStyle = "#fb8a3c";
     ctx.font = "700 26px 'JetBrains Mono', monospace";
-    ctx.fillText("TIDE RADAR · 盘前速览", 72, 108);
+    ctx.fillText("TIDE RADAR · 模拟推演", 72, 108);
     ctx.textAlign = "right";
-    ctx.fillText(meta.updatedAt || "2026-12-29", W - 72, 108);
+    ctx.fillText("非实时行情", W - 72, 108);
     ctx.textAlign = "left";
 
     // Title
@@ -1030,7 +1062,10 @@
 
     ctx.fillStyle = "#a9a298";
     ctx.font = "500 28px 'PingFang SC', 'Microsoft YaHei', sans-serif";
-    ctx.fillText(sc.label + " · " + (sc.degraded ? "仅看静态关系" : "模拟热度推演"), 72, 358);
+    ctx.fillText(sc.label + " · " + (sc.degraded ? "仅看静态关系" : "模拟热度推演") + " · 关系库 " + REL_DATE, 72, 358);
+    ctx.fillStyle = "#fbbf24";
+    ctx.font = "700 25px 'PingFang SC', 'Microsoft YaHei', sans-serif";
+    ctx.fillText("⚠ 模拟推演 · 非实时行情，请勿当作当日真实数据", 72, 398);
 
     // Cards
     var y = 416;
@@ -1091,7 +1126,7 @@
     ctx.fillText("TIDE RADAR", W - 72, 1380);
 
     var link = document.createElement("a");
-    link.download = "tide-radar-" + (meta.updatedAt || "2026-12-29") + "-" + state.scenario + ".png";
+    link.download = "tide-radar-simulation-" + state.scenario + ".png";
     link.href = canvas.toDataURL("image/png");
     link.click();
     status.textContent = "已导出 1080×1440 PNG";
@@ -1104,9 +1139,9 @@
 
   function renderAll() {
     var list = filteredEnriched();
-    if (list.length && (!state.selectedId || !list.some(function (r) { return r.item.id === state.selectedId; }))) {
-      state.selectedId = list[0].item.id;
-    }
+    if (list.length && !state.selectedId) state.selectedId = list[0].item.id;
+    renderSimBanner();
+    renderHeadline(list);
     renderTopPulse();
     renderScenarios();
     renderMarketTabs();
