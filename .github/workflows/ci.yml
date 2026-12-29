@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  syntax-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check JS syntax
+        run: node --check app.js
+      - name: Verify core static files exist
+        run: |
+          for f in index.html styles.css app.js data/radar-data.js llms.txt; do
+            test -s "$f" || { echo "Missing or empty: $f"; exit 1; }
+          done
