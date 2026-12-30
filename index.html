@@ -36,6 +36,7 @@
 
       <nav class="nav-tabs" aria-label="视图切换">
         <button class="nav-tab is-active" type="button" data-view="graph">传导图谱</button>
+        <button class="nav-tab" type="button" data-view="galaxy">板块星系</button>
         <button class="nav-tab" type="button" data-view="blotter">共振榜单</button>
         <button class="nav-tab" type="button" data-view="brief">盘前简报</button>
         <button class="nav-tab" type="button" data-view="card">3:4 海报</button>
@@ -154,7 +155,43 @@
       </div>
     </section>
 
-    <!-- 视图 2：板块共振榜单 + D0 终端异动表 -->
+    <!-- 视图 2：板块星系（气泡星图：板块=星系，个股=行星） -->
+    <section id="view-galaxy" class="view" aria-label="A 股板块星系气泡星图">
+      <div class="galaxy-layout">
+        <div class="graph-panel galaxy-panel">
+          <div class="panel-head">
+            <div>
+              <h2>板块星系 · 全市场强弱全景</h2>
+              <p class="panel-sub" id="galaxySummary">板块是星系（虚线光晕），个股是行星；气泡大小 = 成交额，红涨绿跌，悬停或点击行星看详情</p>
+            </div>
+            <div class="legend">
+              <span><i class="lg-dot is-up"></i>上涨</span>
+              <span><i class="lg-dot is-down"></i>下跌</span>
+              <span><i class="lg-dot is-flat"></i>平盘</span>
+            </div>
+          </div>
+          <div class="galaxy-sim-note" role="note">⚠ 模拟推演 · 非实时行情：星系坐标、成交额、量比、均线位置均为当前剧本派生的模拟值，随上方「推演剧本」切换；接入真实行情后替换数据源即可。</div>
+          <div class="galaxy-modes" role="group" aria-label="星系模式切换" id="galaxyModes">
+            <button type="button" class="pill-btn is-active" data-gmode="rs">RS 强弱 × 动能</button>
+            <button type="button" class="pill-btn" data-gmode="is">IS 成交额 × 日内位置</button>
+            <button type="button" class="pill-btn" data-gmode="ma">MA 均线位置</button>
+          </div>
+          <p class="galaxy-axis-note" id="galaxyAxisNote"></p>
+          <div class="svg-wrap galaxy-wrap" id="galaxyWrap">
+            <svg id="galaxySvg" viewBox="0 0 960 600" role="img" aria-label="A 股板块星系气泡图">
+              <g id="galaxyAxes"></g>
+              <g id="galaxyHalos"></g>
+              <g id="galaxyBubbles"></g>
+            </svg>
+            <div class="galaxy-tooltip" id="galaxyTooltip" hidden></div>
+          </div>
+          <div class="galaxy-sectors" id="galaxySectors" aria-label="按板块高亮星系"></div>
+        </div>
+        <aside class="inspector galaxy-inspector" id="galaxyInspector" aria-label="行星详情"></aside>
+      </div>
+    </section>
+
+    <!-- 视图 3：板块共振榜单 + D0 终端异动表 -->
     <section id="view-blotter" class="view" aria-label="板块共振榜单与终端异动表">
       <div class="panel">
         <div class="panel-head">
@@ -200,7 +237,7 @@
       </div>
     </section>
 
-    <!-- 视图 3：每日盘前简报 -->
+    <!-- 视图 4：每日盘前简报 -->
     <section id="view-brief" class="view" aria-label="盘前传导简报">
       <div class="brief-grid">
         <article class="panel brief-doc" id="briefDoc"></article>
@@ -214,7 +251,7 @@
       </div>
     </section>
 
-    <!-- 视图 4：3:4 盘前卡预览与 PNG 导出 -->
+    <!-- 视图 5：3:4 盘前卡预览与 PNG 导出 -->
     <section id="view-card" class="view" aria-label="盘前传导 3:4 分享卡预览与导出">
       <div class="card-stage">
         <div class="card-meta">

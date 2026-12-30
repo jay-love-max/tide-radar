@@ -921,3 +921,62 @@ img, svg, table { max-width: 100%; }
   .headline{font-size:15px}
   .sim-banner{font-size:13px}
 }
+
+/* --- 板块星系 Galaxy --- */
+.galaxy-layout{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(300px,.85fr);gap:14px;align-items:start}
+.galaxy-panel{padding:16px 16px 12px}
+.galaxy-sim-note{background:var(--warn-bg);border:1.5px solid var(--warn);border-radius:10px;padding:8px 12px;font-size:12.5px;font-weight:700;margin-bottom:10px}
+.galaxy-modes{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.galaxy-axis-note{margin:0 0 10px;font-size:12.5px;color:var(--muted)}
+.galaxy-wrap{position:relative}
+#galaxySvg{display:block;width:100%;min-width:660px;height:auto}
+.galaxy-plot{fill:color-mix(in srgb,var(--surface-2) 35%,transparent)}
+.galaxy-grid{stroke:var(--line);stroke-width:1}
+.galaxy-mid{stroke:var(--line-strong);stroke-width:1.2;stroke-dasharray:5 4}
+.galaxy-tick{font:600 11px var(--font-mono);fill:var(--muted)}
+.galaxy-axis-label{font:700 12px var(--font-sans);fill:var(--soft)}
+.galaxy-quad{font:700 12.5px var(--font-sans);fill:var(--muted);opacity:.75}
+.galaxy-halo ellipse{fill:none;stroke:var(--accent);stroke-width:1.2;stroke-dasharray:4 5;opacity:.45;transition:cx .65s ease,cy .65s ease,rx .65s ease,ry .65s ease}
+.galaxy-halo text{font:700 11.5px var(--font-sans);fill:var(--accent);opacity:.85}
+.galaxy-halo.is-dim{opacity:.12}
+.galaxy-planet{cursor:pointer;transition:opacity .2s ease;outline:none}
+.galaxy-planet circle{stroke-width:1.2}
+.galaxy-planet.is-up circle{fill:var(--up);stroke:var(--up)}
+.galaxy-planet.is-down circle{fill:var(--down);stroke:var(--down)}
+.galaxy-planet.is-flat circle{fill:var(--flat);stroke:var(--flat)}
+.galaxy-planet text{font:600 10.5px var(--font-sans);fill:var(--soft);pointer-events:none}
+.galaxy-planet.is-dim{opacity:.1}
+.galaxy-planet.is-selected circle{stroke:var(--ink);stroke-width:2.6}
+.galaxy-planet:focus circle{stroke:var(--ink);stroke-width:2.6}
+.galaxy-tooltip{position:absolute;z-index:5;width:202px;background:var(--surface);border:1px solid var(--line-strong);border-radius:10px;box-shadow:var(--shadow);padding:9px 11px;font-size:12px;line-height:1.55;pointer-events:none}
+.galaxy-tooltip span{color:var(--muted)}
+.galaxy-tooltip small{color:var(--warn);font-weight:700}
+.galaxy-tooltip .is-up{color:var(--up)}
+.galaxy-tooltip .is-down{color:var(--down)}
+.galaxy-sectors{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:12px}
+.galaxy-inspector{position:sticky;top:74px}
+.galaxy-code{font-size:12px;color:var(--muted)}
+.galaxy-scores{grid-template-columns:repeat(3,1fr)}
+.galaxy-intraday{margin-top:4px}
+.galaxy-intraday-head{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+.galaxy-intraday-head b{color:var(--ink);font-family:var(--font-mono)}
+.galaxy-intraday-bar{height:8px;border-radius:999px;background:var(--surface-2);overflow:hidden;margin:5px 0 3px}
+.galaxy-intraday-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--down),var(--warn),var(--up));border-radius:999px}
+.galaxy-intraday-scale{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
+.galaxy-sector-row{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;text-align:left;background:transparent;border:1px solid var(--line);border-radius:9px;padding:8px 10px;margin-bottom:6px;cursor:pointer;color:var(--ink);font-size:13px;font-weight:600}
+.galaxy-sector-row:hover{border-color:var(--line-strong)}
+.galaxy-sector-row small{display:block;font-size:11px;color:var(--muted);font-weight:500;margin-top:1px}
+.galaxy-sector-row b{font-family:var(--font-mono);font-size:12.5px;white-space:nowrap}
+.galaxy-sector-row b.is-up{color:var(--up)}
+.galaxy-sector-row b.is-down{color:var(--down)}
+.galaxy-sector-row b.is-flat{color:var(--flat)}
+@media (max-width:1060px){
+  .galaxy-layout{grid-template-columns:1fr}
+  .galaxy-inspector{position:static}
+}
+@media (max-width:720px){
+  .galaxy-panel{padding:14px 12px}
+  #galaxySvg{min-width:600px}
+  .galaxy-sim-note{font-size:12px}
+  .galaxy-scores{grid-template-columns:repeat(2,1fr)}
+}

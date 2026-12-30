@@ -275,7 +275,10 @@
     sort: "impact",
     selectedId: null,
     hoverKey: null,
-    overrides: {}
+    overrides: {},
+    galaxyMode: "rs",
+    galaxySector: null,
+    galaxyPinned: null
   };
 
   function getMove(itemId) {
@@ -368,7 +371,7 @@
   function switchView(v) {
     state.view = v;
     navTabs.forEach(function (b) { b.classList.toggle("is-active", b.getAttribute("data-view") === v); });
-    ["graph", "blotter", "brief", "card"].forEach(function (id) {
+    ["graph", "galaxy", "blotter", "brief", "card"].forEach(function (id) {
       document.getElementById("view-" + id).classList.toggle("is-active", id === v);
     });
   }
@@ -1133,6 +1136,388 @@
     setTimeout(function () { status.textContent = ""; }, 3000);
   });
 
+  /* ===== 板块星系 Galaxy：板块=星系光晕，个股=行星气泡 =====
+     坐标/成交额/量比/均线位置由当前推演剧本的传导强度确定性派生（模拟值）；
+     接入真实行情时，只需把 galaxyData() 换成真实数据源，渲染层不变。 */
+  function clampNum(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function hashSeed(str) {
+    var h = 2166136261;
+    for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function mulberry(seed) {
+    var t = seed >>> 0;
+    return function () {
+      t += 0x6D2B79F5;
+      var r = Math.imul(t ^ (t >>> 15), 1 | t);
+      r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+      return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  var galaxyCache = { key: null, planets: [], sectors: [] };
+
+  function galaxyData() {
+    var sc = SCENARIOS[state.scenario];
+    if (!sc || sc.degraded) return null;
+    var key = state.scenario + "|" + JSON.stringify(state.overrides);
+    if (galaxyCache.key === key) return galaxyCache;
+
+    /* 板块聚合：加权涨跌（海外链路涨跌按影响热度加权）+ 热度 + 量能 */
+    var secMap = {};
+    enrichedItems().forEach(function (r) {
+      if (r.score.impact === null) return;
+      r.item.concepts.forEach(function (c) {
+        if (!secMap[c.name]) secMap[c.name] = { name: c.name, heat: 0, wChg: 0, volSum: 0, n: 0, stocks: {} };
+        var s = secMap[c.name];
+        s.heat += r.score.impact;
+        s.wChg += (r.score.chg || 0) * r.score.impact;
+        s.volSum += (r.score.vol || 1);
+        s.n += 1;
+        c.stocks.forEach(function (code) { s.stocks[code] = true; });
+      });
+    });
+    Object.keys(secMap).forEach(function (k) {
+      var s = secMap[k];
+      s.chg = s.heat > 0 ? s.wChg / s.heat : 0;
+      s.vol = s.n ? s.volSum / s.n : 1;
+    });
+    var maxHeat = Math.max.apply(null, Object.keys(secMap).map(function (k) { return secMap[k].heat; }).concat([1]));
+
+    /* 个股去重：主星系 = 所属板块中热度最高者；其余指标确定性派生 */
+    var stockConcepts = {};
+    rawItems.forEach(function (it) {
+      it.concepts.forEach(function (c) {
+        c.stocks.forEach(function (code) {
+          if (!stockConcepts[code]) stockConcepts[code] = [];
+          if (stockConcepts[code].indexOf(c.name) === -1) stockConcepts[code].push(c.name);
+        });
+      });
+    });
+    var names = meta.stockNames || {};
+    var planets = Object.keys(stockConcepts).map(function (code) {
+      var concepts = stockConcepts[code].slice().sort(function (a, b) {
+        return (secMap[b] ? secMap[b].heat : 0) - (secMap[a] ? secMap[a].heat : 0);
+      });
+      var sec = secMap[concepts[0]] || { name: concepts[0], heat: 0, chg: 0, vol: 1 };
+      var rnd = mulberry(hashSeed(code + "|" + state.scenario));
+      var r1 = rnd(), r2 = rnd(), r3 = rnd(), r4 = rnd(), r5 = rnd(), r6 = rnd(), r7 = rnd();
+      var chg = clampNum(sec.chg * 0.55 + (r1 - 0.5) * 5.2, -9.9, 9.9);
+      var amount = clampNum(1.5 * Math.pow(90, r2) * (0.55 + sec.vol / 2), 0.8, 168);
+      var rs = clampNum(50 + sec.chg * 3.2 + (sec.heat / maxHeat) * 8 + (r3 - 0.5) * 30, 2, 98);
+      var momentum = clampNum((rs - 50) * 0.42 + (r4 - 0.5) * 16, -28, 28);
+      return {
+        code: code,
+        name: names[code] || code,
+        sector: sec.name,
+        concepts: concepts,
+        heat: sec.heat,
+        chg: +chg.toFixed(2),
+        amount: +amount.toFixed(1),
+        rs: Math.round(rs),
+        momentum: +momentum.toFixed(1),
+        intraday: Math.round(clampNum(50 + chg * 5 + (r5 - 0.5) * 24, 2, 98)),
+        volRatio: +clampNum(0.4 + sec.vol * 0.55 + (r6 - 0.5) * 0.9, 0.3, 3.8).toFixed(2),
+        maDev: +clampNum((rs - 50) * 0.55 + (r7 - 0.5) * 14, -32, 42).toFixed(1)
+      };
+    });
+
+    var secAgg = {};
+    planets.forEach(function (p) {
+      if (!secAgg[p.sector]) secAgg[p.sector] = { name: p.sector, planets: [], amount: 0, heat: p.heat, chgSum: 0 };
+      var a = secAgg[p.sector];
+      a.planets.push(p);
+      a.amount += p.amount;
+      a.chgSum += p.chg;
+    });
+    var sectors = Object.keys(secAgg).map(function (k) {
+      var a = secAgg[k];
+      a.avgChg = a.planets.length ? a.chgSum / a.planets.length : 0;
+      return a;
+    }).sort(function (a, b) { return b.amount - a.amount; });
+
+    galaxyCache = { key: key, planets: planets, sectors: sectors };
+    return galaxyCache;
+  }
+
+  var GALAXY_MODES = {
+    rs: {
+      note: "RS 模式：横轴 = 相对强弱（越右越强），纵轴 = 月动能（越上冲得越猛）；右上为强势领涨区。气泡大小 = 成交额，红涨绿跌。",
+      xLabel: "相对强弱 RS →", yLabel: "月动能 % ↑",
+      xDom: [0, 100], yDom: [-30, 30], xMid: 50, yMid: 0,
+      xTicks: [0, 25, 50, 75, 100], yTicks: [-30, -15, 0, 15, 30],
+      quad: ["动能修复", "强势领涨", "弱势探底", "强势回调"],
+      x: function (p) { return p.rs; }, y: function (p) { return p.momentum; }
+    },
+    is: {
+      note: "IS 盘中模式：横轴 = 成交额（对数轴，越右钱越多），纵轴 = 日内位置（现价在今日高低区间的位置，越上越接近日高）；气泡描边越粗，量比越大。",
+      xLabel: "成交额（亿元 · 对数轴）→", yLabel: "日内位置 % ↑",
+      xDom: [0, 2.25], yDom: [0, 100], xMid: 1, yMid: 50,
+      xTicks: [0, 0.48, 1, 1.48, 2], xTickLabels: ["1亿", "3亿", "10亿", "30亿", "100亿"],
+      yTicks: [0, 25, 50, 75, 100],
+      quad: ["缩量拉升", "放量冲高", "缩量阴跌", "放量回落"],
+      x: function (p) { return Math.log10(Math.max(p.amount, 0.1)); }, y: function (p) { return p.intraday; }
+    },
+    ma: {
+      note: "MA 均线模式：横轴 = 相对 240 日线（年线）的位置（0 轴右侧为站上年线），纵轴 = 今日涨跌；右上为年线之上、强者恒强。",
+      xLabel: "相对 240 日线位置 % →", yLabel: "今日涨跌 % ↑",
+      xDom: [-35, 45], yDom: [-10, 10], xMid: 0, yMid: 0,
+      xTicks: [-30, -15, 0, 15, 30, 45], yTicks: [-10, -5, 0, 5, 10],
+      quad: ["年线之下 · 反弹", "年线之上 · 强者恒强", "年线之下 · 弱势", "年线之上 · 回调"],
+      x: function (p) { return p.maDev; }, y: function (p) { return p.chg; }
+    }
+  };
+  var GAL = { W: 960, H: 600, L: 66, R: 930, T: 34, B: 538 };
+  function galX(mode, v) { return GAL.L + (v - mode.xDom[0]) / (mode.xDom[1] - mode.xDom[0]) * (GAL.R - GAL.L); }
+  function galY(mode, v) { return GAL.B - (v - mode.yDom[0]) / (mode.yDom[1] - mode.yDom[0]) * (GAL.B - GAL.T); }
+  function planetR(p) { return clampNum(4 + Math.sqrt(p.amount) * 1.15, 5, 19); }
+  function fmtChg(v) { return (v > 0 ? "+" : "") + v.toFixed(2) + "%"; }
+
+  var galaxyHover = null;
+  function galaxyPlanetByCode(code) {
+    var d = galaxyData();
+    if (!d) return null;
+    for (var i = 0; i < d.planets.length; i++) if (d.planets[i].code === code) return d.planets[i];
+    return null;
+  }
+
+  function renderGalaxyInspector(p) {
+    var el = document.getElementById("galaxyInspector");
+    var d = galaxyData();
+    if (!d) {
+      el.innerHTML = "<div class=\"insp-head\"><div><span class=\"insp-market\">板块星系</span>" +
+        "<div class=\"insp-symbols\">无实时行情</div><div class=\"insp-kw\">当前剧本未接行情，星系如实留空，不编假坐标。切到任一推演剧本即可预览星图交互。</div></div></div>";
+      return;
+    }
+    var topSectors = d.sectors.slice().sort(function (a, b) { return b.heat - a.heat; }).slice(0, 5);
+    var sectorList = "<div class=\"insp-section\"><h3>传导热度最高的星系</h3>" + topSectors.map(function (s) {
+      var cls = s.avgChg > 0.05 ? "is-up" : (s.avgChg < -0.05 ? "is-down" : "is-flat");
+      return "<button type=\"button\" class=\"galaxy-sector-row\" data-gsector=\"" + esc(s.name) + "\">" +
+        "<span>" + esc(s.name) + "<small>" + s.planets.length + " 颗行星 · 成交额 " + Math.round(s.amount) + " 亿</small></span>" +
+        "<b class=\"" + cls + "\">" + fmtChg(s.avgChg) + "</b></button>";
+    }).join("") + "</div>";
+    if (!p) {
+      el.innerHTML = "<div class=\"insp-head\"><div><span class=\"insp-market\">板块星系 · 模拟</span>" +
+        "<div class=\"insp-symbols\">" + d.sectors.length + " 个星系 · " + d.planets.length + " 颗行星</div>" +
+        "<div class=\"insp-kw\">悬停或点击任意行星看详情；点下方星系名或图下标签可高亮整个板块。</div></div></div>" + sectorList;
+    } else {
+      var chgCls = p.chg > 0.05 ? "is-up" : (p.chg < -0.05 ? "is-down" : "");
+      el.innerHTML =
+        "<div class=\"insp-head\"><div><span class=\"insp-market\">" + esc(p.sector) + " 星系 · 模拟</span>" +
+        "<div class=\"insp-symbols\">" + esc(p.name) + " <small class=\"galaxy-code\">" + esc(p.code) + "</small></div>" +
+        "<div class=\"insp-kw\">所属概念：" + p.concepts.map(esc).join(" / ") + "</div></div>" +
+        "<span class=\"ev-badge " + (p.chg >= 0 ? "ev-L1" : "ev-L3") + "\">" + fmtChg(p.chg) + "</span></div>" +
+        "<div class=\"score-row galaxy-scores\">" +
+          "<div class=\"score-box\"><small>成交额（模拟）</small><b>" + p.amount + " 亿</b></div>" +
+          "<div class=\"score-box\"><small>相对强弱 RS</small><b>" + p.rs + "</b></div>" +
+          "<div class=\"score-box\"><small>月动能</small><b class=\"" + (p.momentum >= 0 ? "is-up" : "is-down") + "\">" + (p.momentum > 0 ? "+" : "") + p.momentum + "%</b></div>" +
+          "<div class=\"score-box\"><small>量比</small><b>" + p.volRatio.toFixed(2) + "</b></div>" +
+          "<div class=\"score-box\"><small>距 240 日线</small><b class=\"" + (p.maDev >= 0 ? "is-up" : "is-down") + "\">" + (p.maDev > 0 ? "+" : "") + p.maDev + "%</b></div>" +
+          "<div class=\"score-box\"><small>今日涨跌</small><b class=\"" + chgCls + "\">" + fmtChg(p.chg) + "</b></div>" +
+        "</div>" +
+        "<div class=\"galaxy-intraday\"><div class=\"galaxy-intraday-head\"><span>日内位置（现价在今日高低区间）</span><b>" + p.intraday + "%</b></div>" +
+        "<div class=\"galaxy-intraday-bar\"><i style=\"width:" + p.intraday + "%\"></i></div>" +
+        "<div class=\"galaxy-intraday-scale\"><span>日低</span><span>日高</span></div></div>" +
+        "<p class=\"formula-note\">以上均为剧本派生模拟值，非真实行情，不构成投资建议。</p>" + sectorList;
+    }
+    el.querySelectorAll("[data-gsector]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var name = btn.getAttribute("data-gsector");
+        state.galaxySector = state.galaxySector === name ? null : name;
+        renderGalaxy();
+      });
+    });
+  }
+
+  var galaxyPos = {};
+  var galaxyAnim = null;
+  function animateGalaxyPlanets(targets) {
+    if (galaxyAnim) cancelAnimationFrame(galaxyAnim);
+    var starts = targets.map(function (t) {
+      var code = t.node.getAttribute("data-code");
+      return galaxyPos[code] || { x: t.x, y: t.y };
+    });
+    targets.forEach(function (t, i) {
+      t.node.setAttribute("transform", "translate(" + starts[i].x.toFixed(1) + "," + starts[i].y.toFixed(1) + ")");
+    });
+    var t0 = null;
+    function frame(ts) {
+      if (!t0) t0 = ts;
+      var k = Math.min(1, (ts - t0) / 600);
+      var e = 1 - Math.pow(1 - k, 3);
+      targets.forEach(function (t, i) {
+        var x = starts[i].x + (t.x - starts[i].x) * e;
+        var y = starts[i].y + (t.y - starts[i].y) * e;
+        t.node.setAttribute("transform", "translate(" + x.toFixed(1) + "," + y.toFixed(1) + ")");
+        galaxyPos[t.node.getAttribute("data-code")] = { x: x, y: y };
+      });
+      if (k < 1) galaxyAnim = requestAnimationFrame(frame);
+    }
+    galaxyAnim = requestAnimationFrame(frame);
+  }
+
+  function renderGalaxy() {
+    var mode = GALAXY_MODES[state.galaxyMode] || GALAXY_MODES.rs;
+    var d = galaxyData();
+    var summary = document.getElementById("galaxySummary");
+    var note = document.getElementById("galaxyAxisNote");
+    var axes = document.getElementById("galaxyAxes");
+    var halos = document.getElementById("galaxyHalos");
+    var bubbles = document.getElementById("galaxyBubbles");
+    var chips = document.getElementById("galaxySectors");
+    document.querySelectorAll("#galaxyModes .pill-btn").forEach(function (b) {
+      b.classList.toggle("is-active", b.getAttribute("data-gmode") === state.galaxyMode);
+    });
+    note.textContent = mode.note;
+    if (!d) {
+      summary.textContent = "无实时行情：星系留空（切到推演剧本可预览交互）";
+      axes.innerHTML = "<text x=\"480\" y=\"300\" text-anchor=\"middle\" fill=\"var(--muted)\" font-size=\"15\">无实时行情 · 星系留空，不编假坐标</text>";
+      halos.innerHTML = ""; bubbles.innerHTML = ""; chips.innerHTML = "";
+      renderGalaxyInspector(null);
+      return;
+    }
+    summary.textContent = d.sectors.length + " 个板块星系 · " + d.planets.length + " 颗个股行星 · 气泡大小 = 成交额 · 红涨绿跌 · 悬停看详情";
+
+    /* 坐标轴 / 网格 / 象限 */
+    var ax = "";
+    ax += "<rect x=\"" + GAL.L + "\" y=\"" + GAL.T + "\" width=\"" + (GAL.R - GAL.L) + "\" height=\"" + (GAL.B - GAL.T) + "\" class=\"galaxy-plot\"/>";
+    mode.xTicks.forEach(function (t, i) {
+      var x = galX(mode, t);
+      ax += "<line x1=\"" + x + "\" y1=\"" + GAL.T + "\" x2=\"" + x + "\" y2=\"" + GAL.B + "\" class=\"galaxy-grid\"/>" +
+        "<text x=\"" + x + "\" y=\"" + (GAL.B + 20) + "\" text-anchor=\"middle\" class=\"galaxy-tick\">" +
+        esc(mode.xTickLabels ? mode.xTickLabels[i] : t) + "</text>";
+    });
+    mode.yTicks.forEach(function (t) {
+      var y = galY(mode, t);
+      ax += "<line x1=\"" + GAL.L + "\" y1=\"" + y + "\" x2=\"" + GAL.R + "\" y2=\"" + y + "\" class=\"galaxy-grid\"/>" +
+        "<text x=\"" + (GAL.L - 8) + "\" y=\"" + (y + 4) + "\" text-anchor=\"end\" class=\"galaxy-tick\">" + t + "</text>";
+    });
+    ax += "<line x1=\"" + galX(mode, mode.xMid) + "\" y1=\"" + GAL.T + "\" x2=\"" + galX(mode, mode.xMid) + "\" y2=\"" + GAL.B + "\" class=\"galaxy-mid\"/>" +
+      "<line x1=\"" + GAL.L + "\" y1=\"" + galY(mode, mode.yMid) + "\" x2=\"" + GAL.R + "\" y2=\"" + galY(mode, mode.yMid) + "\" class=\"galaxy-mid\"/>";
+    var qPos = [[GAL.L + 12, GAL.T + 22, "start"], [GAL.R - 12, GAL.T + 22, "end"], [GAL.L + 12, GAL.B - 12, "start"], [GAL.R - 12, GAL.B - 12, "end"]];
+    mode.quad.forEach(function (q, i) {
+      ax += "<text x=\"" + qPos[i][0] + "\" y=\"" + qPos[i][1] + "\" text-anchor=\"" + qPos[i][2] + "\" class=\"galaxy-quad\">" + esc(q) + "</text>";
+    });
+    ax += "<text x=\"" + ((GAL.L + GAL.R) / 2) + "\" y=\"" + (GAL.B + 46) + "\" text-anchor=\"middle\" class=\"galaxy-axis-label\">" + esc(mode.xLabel) + "</text>" +
+      "<text x=\"20\" y=\"" + ((GAL.T + GAL.B) / 2) + "\" text-anchor=\"middle\" class=\"galaxy-axis-label\" transform=\"rotate(-90 20 " + ((GAL.T + GAL.B) / 2) + ")\">" + esc(mode.yLabel) + "</text>";
+    axes.innerHTML = ax;
+
+    /* 星系光晕：成交额 Top 8 板块的虚线椭圆 + 名称 */
+    var haloSectors = d.sectors.filter(function (s) { return s.planets.length >= 3; }).slice(0, 6);
+    halos.innerHTML = haloSectors.map(function (s) {
+      var pts = s.planets.map(function (p) { return [galX(mode, mode.x(p)), galY(mode, mode.y(p))]; });
+      var cx = pts.reduce(function (a, q) { return a + q[0]; }, 0) / pts.length;
+      var cy = pts.reduce(function (a, q) { return a + q[1]; }, 0) / pts.length;
+      var avgDx = pts.reduce(function (a, q) { return a + Math.abs(q[0] - cx); }, 0) / pts.length;
+      var avgDy = pts.reduce(function (a, q) { return a + Math.abs(q[1] - cy); }, 0) / pts.length;
+      var rx = clampNum(avgDx * 1.7 + 30, 46, 155);
+      var ry = clampNum(avgDy * 1.7 + 26, 38, 105);
+      var dim = state.galaxySector && state.galaxySector !== s.name;
+      return "<g class=\"galaxy-halo" + (dim ? " is-dim" : "") + "\" data-halo=\"" + esc(s.name) + "\">" +
+        "<ellipse cx=\"" + cx.toFixed(1) + "\" cy=\"" + cy.toFixed(1) + "\" rx=\"" + rx.toFixed(1) + "\" ry=\"" + ry.toFixed(1) + "\"/>" +
+        "<text x=\"" + cx.toFixed(1) + "\" y=\"" + Math.max(GAL.T + 12, cy - ry - 5).toFixed(1) + "\" text-anchor=\"middle\">" + esc(s.name) + " 星系</text></g>";
+    }).join("");
+
+    /* 行星气泡：数据变化时重建，模式切换只更新 transform（带过渡动画） */
+    var labelCodes = {};
+    d.planets.slice().sort(function (a, b) { return b.amount - a.amount; }).slice(0, 10)
+      .forEach(function (p) { labelCodes[p.code] = true; });
+    if (bubbles.getAttribute("data-key") !== d.key) {
+      bubbles.setAttribute("data-key", d.key);
+      bubbles.innerHTML = d.planets.slice().sort(function (a, b) { return b.amount - a.amount; }).map(function (p) {
+        var cls = p.chg > 0.05 ? "is-up" : (p.chg < -0.05 ? "is-down" : "is-flat");
+        var r = planetR(p);
+        return "<g class=\"galaxy-planet " + cls + "\" data-code=\"" + esc(p.code) + "\" data-sector=\"" + esc(p.sector) +
+          "\" tabindex=\"0\" role=\"button\" aria-label=\"" + esc(p.name + " " + p.code + " " + fmtChg(p.chg)) + "\">" +
+          "<circle r=\"" + r.toFixed(1) + "\" fill-opacity=\"" + (0.35 + Math.min(Math.abs(p.chg), 10) / 10 * 0.55).toFixed(2) + "\"/>" +
+          (labelCodes[p.code] ? "<text y=\"" + (-r - 4).toFixed(1) + "\" text-anchor=\"middle\">" + esc(p.name) + "</text>" : "") +
+          "</g>";
+      }).join("");
+      galaxyPos = {};
+      bubbles.querySelectorAll(".galaxy-planet").forEach(function (node) { wireGalaxyPlanet(node); });
+    }
+    var targets = [];
+    bubbles.querySelectorAll(".galaxy-planet").forEach(function (node) {
+      var p = galaxyPlanetByCode(node.getAttribute("data-code"));
+      if (!p) return;
+      targets.push({ node: node, x: galX(mode, mode.x(p)), y: galY(mode, mode.y(p)) });
+      var circle = node.querySelector("circle");
+      circle.setAttribute("stroke-width", state.galaxyMode === "is" ? (0.8 + p.volRatio).toFixed(2) : "1.2");
+      node.classList.toggle("is-dim", !!state.galaxySector && p.sector !== state.galaxySector);
+      node.classList.toggle("is-selected", state.galaxyPinned === p.code || galaxyHover === p.code);
+    });
+    animateGalaxyPlanets(targets);
+
+    /* 板块高亮标签 */
+    var chipSectors = d.sectors.slice(0, 12);
+    chips.innerHTML = "<span class=\"ctrl-label\">高亮星系</span>" +
+      "<button type=\"button\" class=\"pill-btn" + (!state.galaxySector ? " is-active" : "") + "\" data-gchip=\"\">全部</button>" +
+      chipSectors.map(function (s) {
+        return "<button type=\"button\" class=\"pill-btn" + (state.galaxySector === s.name ? " is-active" : "") +
+          "\" data-gchip=\"" + esc(s.name) + "\">" + esc(s.name) + "</button>";
+      }).join("");
+    chips.querySelectorAll("[data-gchip]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.galaxySector = btn.getAttribute("data-gchip") || null;
+        renderGalaxy();
+      });
+    });
+
+    renderGalaxyInspector(galaxyPlanetByCode(galaxyHover || state.galaxyPinned) ||
+      d.planets.slice().sort(function (a, b) { return b.amount - a.amount; })[0]);
+  }
+
+  function wireGalaxyPlanet(node) {
+    var tooltip = document.getElementById("galaxyTooltip");
+    var wrap = document.getElementById("galaxyWrap");
+    function show(e) {
+      var p = galaxyPlanetByCode(node.getAttribute("data-code"));
+      if (!p) return;
+      galaxyHover = p.code;
+      tooltip.hidden = false;
+      tooltip.innerHTML = "<b>" + esc(p.name) + "</b> <span>" + esc(p.code) + " · " + esc(p.sector) + "</span><br>" +
+        "涨跌 <b class=\"" + (p.chg >= 0 ? "is-up" : "is-down") + "\">" + fmtChg(p.chg) + "</b> · 成交额 " + p.amount + " 亿<br>" +
+        "RS " + p.rs + " · 月动能 " + (p.momentum > 0 ? "+" : "") + p.momentum + "% · 量比 " + p.volRatio.toFixed(2) + "<br>" +
+        "日内位置 " + p.intraday + "% · 距240日线 " + (p.maDev > 0 ? "+" : "") + p.maDev + "%<br>" +
+        "<small>模拟值 · 非实时行情</small>";
+      move(e);
+      renderGalaxyInspector(p);
+      document.querySelectorAll(".galaxy-planet").forEach(function (n) {
+        n.classList.toggle("is-selected", n === node || n.getAttribute("data-code") === state.galaxyPinned);
+      });
+    }
+    function move(e) {
+      if (!e || e.clientX === undefined) return;
+      var rect = wrap.getBoundingClientRect();
+      var x = e.clientX - rect.left + wrap.scrollLeft + 14;
+      var y = e.clientY - rect.top + 14;
+      x = Math.min(x, wrap.scrollLeft + rect.width - 216);
+      tooltip.style.left = Math.max(6, x) + "px";
+      tooltip.style.top = Math.max(6, y) + "px";
+    }
+    function hide() {
+      galaxyHover = null;
+      tooltip.hidden = true;
+      renderGalaxy();
+    }
+    node.addEventListener("mouseenter", show);
+    node.addEventListener("mousemove", move);
+    node.addEventListener("mouseleave", hide);
+    node.addEventListener("focus", show);
+    node.addEventListener("blur", hide);
+    node.addEventListener("click", function () {
+      state.galaxyPinned = node.getAttribute("data-code");
+      renderGalaxy();
+    });
+  }
+
+  document.querySelectorAll("#galaxyModes .pill-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      state.galaxyMode = btn.getAttribute("data-gmode");
+      renderGalaxy();
+    });
+  });
+
   /* Static footer text */
   document.getElementById("disclaimerText").textContent = meta.disclaimer || "仅作公开信息整理与跨市场产业联动研究，不构成任何投资建议、荐股或买卖指令。";
   document.getElementById("footerMeta").textContent = (meta.brand || "潮汐雷达") + " v1 · 关系库更新于 " + (meta.sourceVersion || "2026-08-28");
@@ -1146,6 +1531,7 @@
     renderScenarios();
     renderMarketTabs();
     renderGraph(list);
+    renderGalaxy();
     renderInspector(list);
     renderResonance(list);
     renderBlotter();
